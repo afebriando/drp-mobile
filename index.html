@@ -441,7 +441,9 @@ HI 42571820</textarea></details>
 <div class="drpNote" id="drpPrevInfo"></div>
 <details class="drpSet" id="drpSet"><summary>⚙ Pengaturan</summary>
   <div class="drpSetGrid">
-    <div class="fld"><label for="drpLuar">Region sales luar pulau (cash per sales)</label><input type="text" id="drpLuar" value="HF HH HI"></div>
+    <div class="fld"><label for="drpLuar" title="Region yang selalu dianggap luar pulau. Awali dengan tanda minus untuk mengecualikan region dari deteksi otomatis, mis. -HI">Region sales luar pulau (manual, cash per sales)</label><input type="text" id="drpLuar" value="HF HH HI" placeholder="mis. HF HH -HI"></div>
+    <label class="chk" title="Region dianggap luar pulau bila ada setoran BRIVA yang nominalnya sama dengan cash (P+V) satu sales"><input type="checkbox" id="drpLuarAuto" checked> Deteksi otomatis dari setoran BRIVA yang masuk</label>
+    <div class="drpNote" id="drpLuarInfo" style="grid-column:1/-1"></div>
     <div class="fld"><label for="drpQ">Awalan catatan QRIS</label><input type="text" id="drpQ" value="QR ESSE_TSPM_BATAM_"></div>
     <div class="fld"><label for="drpDdTime" title="Toko yang pelunasannya Direct Debit (Sales Report kolom AA) dicatat masuk di tanggal Sales Report pada jam ini">Jam Direct Debit (kolom AA)</label><input type="time" id="drpDdTime" value="08:00" step="60"></div>
     <div class="fld"><label for="drpSplitT" title="Settlement sebelum jam ini bisa jadi settlement transaksi hari kemarin, jadi tidak dimasukkan">Settlement QR terpecah mulai jam</label><input type="time" id="drpSplitT" value="14:00" step="60"></div>
@@ -1085,6 +1087,27 @@ const whLabel=(wh,dep)=>{const n=String(wh||'').replace(/[_\s]*WH$/i,'').replace
 
 function drpDates(){return [...new Set(qrRows.filter(x=>x.date&&!isNaN(x.date)).map(x=>isoD(x.date)))].sort()}
 
+// Deteksi region luar pulau dari setoran BRIVA: BRIVA yang nominalnya = cash (P+V) satu sales (bukan total 1 WH)
+const DRP_LUAR_MEM='drpLuarMem';
+function drpLuarMem(){try{const a=JSON.parse(localStorage.getItem(DRP_LUAR_MEM)||'[]');return new Set(Array.isArray(a)?a.map(x=>String(x).toUpperCase()):[])}catch(e){return new Set()}}
+function drpLuarMemSave(set){try{localStorage.setItem(DRP_LUAR_MEM,JSON.stringify([...set].sort()))}catch(e){}}
+function drpAutoLuar(its,bank){
+  const gm={},wt={};
+  its.forEach(x=>{const amt=x.p+x.v;if(amt<=0)return;const k=x.region+'|'+x.sales;const o=gm[k]||(gm[k]={region:x.region,sales:x.sales,wh:x.wh,amt:0});o.amt+=amt;wt[x.wh]=(wt[x.wh]||0)+amt});
+  const brivas=bank.filter(r=>r.kat==='BRIVA'),used=new Set(),out=new Set();
+  Object.values(gm).sort((a,b)=>a.region.localeCompare(b.region)).forEach(g=>{
+    if(g.amt===wt[g.wh])return;
+    const b=brivas.find(r=>!used.has(r)&&Math.round(r.total)===g.amt);
+    if(b){used.add(b);out.add(String(g.region).toUpperCase())}
+  });
+  return out;
+}
+function drpLuarShow(auto,mem,ex,final){
+  const e=$('drpLuarInfo');if(!e)return;
+  const L=a=>[...a].sort().join(', ')||'-';
+  const on=!$('drpLuarAuto')||$('drpLuarAuto').checked;
+  e.innerHTML=(on?'Terdeteksi dari BRIVA tanggal ini: <b>'+L(auto)+'</b>. Diingat dari deteksi sebelumnya: <b>'+L([...mem].filter(x=>!auto.has(x)))+'</b>. ':'Deteksi otomatis nonaktif. ')+(ex.size?'Dikecualikan: <b>'+L(ex)+'</b>. ':'')+'Dipakai sebagai luar pulau: <b>'+L(final)+'</b>. '+(mem.size?'<button type="button" id="drpLuarClr" style="padding:2px 8px;font-size:12px">Lupakan hasil deteksi</button>':'');
+}
 // Susun data DRP untuk 1 tanggal Sales Report
 function buildDRP(){
   const ds=drpDates(); if(!ds.length) return null;
@@ -1093,7 +1116,7 @@ function buildDRP(){
   const its=qrRows.filter(x=>x.date&&!isNaN(x.date)&&isoD(x.date)===drpSel);
   const cash=its.reduce((a,x)=>a+x.p+x.v,0), tf=its.reduce((a,x)=>a+x.q+x.t+x.w,0);
   const dep=(its.find(x=>x.dep)||{}).dep||'';
-  const luar=new Set((($('drpLuar')||{}).value||'').toUpperCase().split(/[\s,;]+/).filter(Boolean));
+  let luar=new Set();
   const qPre=(($('drpQ')||{}).value||'QR ESSE_TSPM_BATAM_');
   const idm=idMap();
   const sameDay=r=>r.dt&&r.dt.getFullYear()===dayD.getUTCFullYear()&&r.dt.getMonth()===dayD.getUTCMonth()&&r.dt.getDate()===dayD.getUTCDate();
@@ -1106,6 +1129,17 @@ function buildDRP(){
   // Baris rekening hari ini yang ternyata pelunasan Sales Report tanggal lebih awal -> ikut DRP tanggal itu, bukan di sini
   const early=r=>r.kat!=='BRIVA'&&ownDay(r)&&ownDay(r)<drpSel&&ds.includes(ownDay(r));
   const bank=current.filter(r=>sameDay(r)&&!early(r)), other=current.length-bank.length-late.length;
+  {
+    const tok=(($('drpLuar')||{}).value||'').toUpperCase().split(/[\s,;]+/).filter(Boolean);
+    const man=new Set(tok.filter(t=>t[0]!=='-')), ex=new Set(tok.filter(t=>t[0]==='-'&&t.length>1).map(t=>t.slice(1)));
+    const on=!$('drpLuarAuto')||$('drpLuarAuto').checked;
+    const auto=on?drpAutoLuar(its,bank):new Set();
+    let mem=drpLuarMem();
+    if(on){let ch=false;auto.forEach(x=>{if(!mem.has(x)&&!ex.has(x)){mem.add(x);ch=true}});if(ch)drpLuarMemSave(mem)}
+    if(!on)mem=new Set();
+    luar=new Set([...man,...auto,...mem].filter(x=>!ex.has(x)));
+    drpLuarShow(auto,mem,ex,luar);
+  }
   const bankL=bank.filter(r=>r.kat!=='BRIVA').concat(late);
   const spc=s=>String(s).replace(/\s+/g,' ').trim();
   const regSales=a=>{const seen=[];a.forEach(i=>{const k=i.region+'|'+i.sales;if(!seen.includes(k))seen.push(k)});return seen.map(k=>{const j=k.indexOf('|');return '['+k.slice(0,j)+']PELUNASAN  '+k.slice(j+1)}).join(' + ')};
@@ -2729,6 +2763,9 @@ $('drp').onclick=()=>{renderDRP();$('dvo').style.display='flex'};
 $('dvx').onclick=()=>{$('dvo').style.display='none'};
 $('dvo').addEventListener('click',e=>{if(e.target===$('dvo'))$('dvo').style.display='none'});
 $('drpLuar').oninput=renderDRP; $('drpQ').oninput=renderDRP;
+try{if(localStorage.getItem('drpLuarAutoOn')==='0')$('drpLuarAuto').checked=false}catch(e){}
+$('drpLuarAuto').onchange=e=>{try{localStorage.setItem('drpLuarAutoOn',e.target.checked?'1':'0')}catch(_){}renderDRP()};
+$('drpLuarInfo').addEventListener('click',e=>{if(e.target&&e.target.id==='drpLuarClr'){try{localStorage.removeItem(DRP_LUAR_MEM)}catch(_){}renderDRP()}});
 drpDdInit();
 try{if(localStorage.getItem('drpSortTime')==='0')$('drpSort').checked=false}catch(e){}
 $('drpSort').onchange=e=>{try{localStorage.setItem('drpSortTime',e.target.checked?'1':'0')}catch(_){}renderDRP()};
