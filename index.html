@@ -246,7 +246,7 @@ main{max-width:1240px;padding:18px 16px calc(40px + env(safe-area-inset-bottom,0
 .appbar h1{font-size:22px;letter-spacing:-.2px}
 .appbar .sub{margin:2px 0 0;max-width:62ch}
 .stat{display:flex;gap:6px;flex-wrap:wrap}
-.stat .chip{background:var(--card);border:1px solid var(--bd);color:var(--mut)}
+.stat .chip{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--card);border:1px solid var(--bd);color:var(--mut)}
 .card{box-shadow:0 1px 2px rgba(16,24,40,.05)}
 .card.up{padding:12px}
 .drop.big{padding:34px 16px;background:var(--acbg);border-color:var(--ac);color:var(--ac)}
@@ -302,7 +302,9 @@ thead th{position:sticky;top:0;background:var(--card);z-index:1}
 .pvt span{font-size:12px;color:var(--mut)}
 .pvact{display:flex;gap:8px;align-items:center}
 .pvz{display:flex;gap:6px;align-items:center;font-size:12px}.pvz select{min-width:0;padding:5px 8px}
-.pvnote{padding:6px clamp(10px,2vw,20px);font-size:12.5px;color:var(--mut);border-bottom:1px solid var(--bd);background:var(--bg)}.pvnote:empty{display:none}
+.pvnote{padding:6px clamp(10px,2vw,20px);font-size:12.5px;color:var(--mut);border-bottom:1px solid var(--bd);background:var(--bg)}.pvnote:empty,.pvnote.off{display:none}.pvnote{max-height:30vh;overflow:auto;line-height:1.45}
+.pvtb tr.pvday>td{border-top:3px solid #222!important}.pvtb tr.pvday>th{border-top:3px solid #107c41}
+.pvact{flex-wrap:wrap}
 .pvgrid{flex:1 1 auto;min-height:0;overflow:auto;background:#fff;color:#000;-webkit-overflow-scrolling:touch;outline:0}
 table.pvtb{border-collapse:separate;border-spacing:0;table-layout:fixed;width:max-content;font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;font-size:13.2px;background:#fff;color:#000}
 .pvtb td{height:20px;padding:0 3px;overflow:hidden;white-space:nowrap;text-overflow:clip;box-shadow:inset -1px -1px 0 #e1e1e1;background:#fff;vertical-align:bottom}
@@ -323,10 +325,10 @@ table.pvtb{border-collapse:separate;border-spacing:0;table-layout:fixed;width:ma
 <main>
 <header class="appbar">
   <div><h1>DRP Management</h1><p class="sub">Cocokkan rekening koran dengan Sales Report, lalu buat DRP Report, QR Monitoring &amp; BTM Pelunasan. Semua diproses di browser Anda.</p></div>
-  <div class="stat"><span class="chip" id="stRk">Rekening koran: 0 file</span><span class="chip" id="stSr">Sales Report: 0 file</span></div>
+  <div class="stat"><span class="chip" id="stRk">Rekening koran: 0 file</span><span class="chip" id="stSr">Sales Report: 0 file</span><span class="chip" id="stDr">DRP kemarin: belum ada</span></div>
 </header>
 <div class="card up">
-  <div id="drop0" class="drop big"><b>Unggah Rekening Koran &amp; Sales Report sekaligus</b>Klik atau seret semua file ke sini (.txt, .csv, .xlsx, .xls, .zip). Jenis file dikenali otomatis.</div>
+  <div id="drop0" class="drop big"><b>Unggah Rekening Koran, Sales Report &amp; DRP kemarin sekaligus</b>Klik atau seret semua file ke sini (.txt, .csv, .xlsx, .xls, .zip). Jenis file dikenali otomatis, termasuk file DRP kemarin (workbook dengan sheet per bulan).</div>
   <input id="file0" type="file" multiple accept=".txt,.csv,.xlsx,.xls,.zip" hidden>
   <div class="note" id="mixNote" role="status"></div>
 </div>
@@ -418,7 +420,7 @@ HI 42571820</textarea></details>
 <div class="ov" id="pvo" style="display:none"><div class="pv">
   <div class="pvbar"><button type="button" id="pvx" class="pvback">← Kembali</button>
     <div class="pvt"><strong id="pvTitle">Preview gabung DRP</strong><span id="pvSub"></span></div>
-    <div class="pvact"><label for="pvZoom" class="pvz">Zoom <select id="pvZoom"><option value="0.6">60%</option><option value="0.75">75%</option><option value="0.9">90%</option><option value="1" selected>100%</option><option value="1.25">125%</option></select></label><button type="button" class="p" id="pvDl">⬇ Unduh Excel</button></div></div>
+    <div class="pvact"><button type="button" id="pvNoteBtn" aria-expanded="true">Sembunyikan catatan</button><label for="pvZoom" class="pvz">Zoom <select id="pvZoom"><option value="0.6">60%</option><option value="0.75">75%</option><option value="0.9">90%</option><option value="1" selected>100%</option><option value="1.25">125%</option></select></label><button type="button" class="p" id="pvDl">⬇ Unduh Excel</button></div></div>
   <div class="pvnote" id="pvNote"></div>
   <div class="pvgrid" id="pvGrid" tabindex="0"></div>
   <div class="pvtabs" id="pvTabs" role="tablist"></div>
@@ -2099,9 +2101,9 @@ async function drpPrevLoad(f){
   try{
     const b=await readBuf(f), z=await JSZip.loadAsync(b);
     if(!z.file('xl/workbook.xml'))throw new Error('bukan file Excel .xlsx yang valid');
-    drpPrevBuf=b;drpPrevName=f.name;
+    drpPrevBuf=b;drpPrevName=f.name;$('stDr').textContent='DRP kemarin: '+f.name;
     drpPrevMsg('DRP kemarin dimuat: '+f.name+' ('+Math.round(b.byteLength/1024)+' KB). Klik "Gabung ke DRP Kemarin" untuk menggabungkan Sales Report tanggal terpilih.');
-  }catch(e){drpPrevBuf=null;drpPrevName='';drpPrevMsg('Gagal membaca file DRP kemarin: '+(e&&e.message||e),true)}
+  }catch(e){drpPrevBuf=null;drpPrevName='';$('stDr').textContent='DRP kemarin: belum ada';drpPrevMsg('Gagal membaca file DRP kemarin: '+(e&&e.message||e),true)}
   drpMergeSync();drpPreviewSoon();
 }
 function drpSettleText(L){
@@ -2220,6 +2222,15 @@ function pvEval(f,ws,r,c){
   }
   return null;
 }
+function pvScrollLast(){
+  const g=$('pvGrid');if(!g||!g.firstChild)return;
+  const nw=g.querySelectorAll('th.pvnew'),dy=g.querySelectorAll('tr.pvday>th');
+  const el=nw.length?nw[0]:(dy.length?dy[dy.length-1]:null);
+  g.scrollLeft=0;
+  if(!el){g.scrollTop=0;return}
+  const hd=g.querySelector('thead th'),hh=hd?hd.getBoundingClientRect().height:22;
+  g.scrollTop+=el.getBoundingClientRect().top-g.getBoundingClientRect().top-hh-4;
+}
 async function pvShow(i){
   pv.cur=i;
   const name=pv.names[i],ws=pv.wb.Sheets[name],g=$('pvGrid');
@@ -2240,7 +2251,9 @@ async function pvShow(i){
   for(let r=0;r<=maxR;r++){
     const rd=rows[r];if(rd&&rd.hidden)continue;
     const isNew=isNewSheet&&pv.start&&r+1>=pv.start&&r+1<=pv.end;
-    h+='<tr style="height:'+((rd&&rd.hpx)||20)+'px"><th'+(isNew?' class="pvnew"':'')+'>'+(r+1)+'</th>';
+    const bB=ws['B'+(r+1)],bC=ws['C'+(r+1)];
+    const isDay=r+1>DM_FIRST&&r+1<=DM_LAST&&bB&&bC&&bB.t==='n'&&bC.t==='n';
+    h+='<tr'+(isDay?' class="pvday"':'')+' style="height:'+((rd&&rd.hpx)||20)+'px"><th'+(isNew?' class="pvnew"':'')+'>'+(r+1)+'</th>';
     for(const c of vis){
       if(cover.has(r+','+c))continue;
       const ad=XLSX.utils.encode_cell({r,c}),x=ws[ad],xf=pv.st[sm[ad]]||null;
@@ -2264,8 +2277,7 @@ async function pvShow(i){
   h+='</tbody></table>';
   g.innerHTML=h;
   applyPvZoom();
-  const first=g.querySelector('th.pvnew');
-  g.scrollTop=first?Math.max(0,first.offsetTop*(+$('pvZoom').value||1)-60):0;g.scrollLeft=0;
+  pvScrollLast();requestAnimationFrame(()=>{pvScrollLast();requestAnimationFrame(pvScrollLast)});
   if(ref.e.r>5000)$('pvNote').textContent=($('pvNote').textContent||'')+' (Hanya 5.000 baris pertama sheet ini yang ditampilkan.)';
 }
 function applyPvZoom(){const t=$('pvGrid').firstChild;if(t)t.style.zoom=$('pvZoom').value}
@@ -2288,7 +2300,7 @@ async function drpPvOpen(){
     $('pvSub').textContent='Sheet "'+String(L.sheet||'').trim()+'"'+(L.created?' (baru)':'')+' · baris '+L.start+'–'+L.end+' = hasil gabung tanggal terpilih (nomor baris hijau)';
     $('pvNote').textContent='Jam menunggu kemarin terisi: '+L.filled+' dari '+L.pending+'.'+drpSettleText(L)+' Ini isi file yang akan diunduh; klik "Unduh Excel" untuk menyimpannya.';
     $('pvTabs').innerHTML=names.map((n,i)=>'<button type="button" role="tab" data-i="'+i+'">'+pvE(n.trim()||'Sheet')+(n===pv.newSheet?' ●':'')+'</button>').join('');
-    $('pvo').style.display='flex';
+    $('pvo').style.display='flex';pvNoteApply();
     if(window.innerWidth<640)$('pvZoom').value='0.75';
     await pvShow(cur);
     const on=$('pvTabs').querySelector('.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'});
@@ -2297,6 +2309,10 @@ async function drpPvOpen(){
 }
 $('drpPv').onclick=drpPvOpen;
 $('pvx').onclick=()=>{$('pvo').style.display='none'};
+function pvNoteApply(){let off=false;try{off=localStorage.getItem('drpPvNoteOff')==='1'}catch(e){}
+  $('pvNote').classList.toggle('off',off);$('pvNoteBtn').textContent=off?'Tampilkan catatan':'Sembunyikan catatan';$('pvNoteBtn').setAttribute('aria-expanded',off?'false':'true')}
+$('pvNoteBtn').onclick=()=>{let off=false;try{off=localStorage.getItem('drpPvNoteOff')==='1'}catch(e){}
+  try{localStorage.setItem('drpPvNoteOff',off?'0':'1')}catch(e){}pvNoteApply()};
 $('pvZoom').onchange=applyPvZoom;
 $('pvTabs').addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button[data-i]');if(b&&pv)pvShow(+b.dataset.i)});
 $('pvDl').onclick=async()=>{
@@ -2327,14 +2343,29 @@ function sniffXlsx(buf){
     return txt>3?'sales':'rk';
   }catch(e){return 'rk'}
 }
+async function sniffKind(raw){
+  try{
+    const z=await JSZip.loadAsync(raw), wf=z.file('xl/workbook.xml');
+    if(wf){
+      const t=await wf.async('string');
+      const nm=[...t.matchAll(/<sheet [^>]*?name="([^"]*)"/g)].map(x=>dmUnesc(x[1]));
+      if(nm.some(n=>dmMonthOf(n)>=0)) return 'drp';
+    }
+  }catch(e){}
+  return sniffXlsx(raw);
+}
 async function addMixed(list){
-  const ex=await expand(list); let a=0,b=0;
+  const ex=await expand(list); let a=0,b=0,nd=0,drpF=null;
   for(const e of ex){
-    if(!e.err&&(e.ext==='xlsx'||e.ext==='xls')&&sniffXlsx(e.raw)==='sales'){sfiles.push(e);b++}
+    const k=(!e.err&&(e.ext==='xlsx'||e.ext==='xls'))?await sniffKind(e.raw):'rk';
+    if(k==='drp'){drpF=e;nd++}
+    else if(k==='sales'){sfiles.push(e);b++}
     else{files.push(e);a++}
   }
-  $('mixNote').textContent=(a+b)?`${a+b} file dibaca: ${a} rekening koran, ${b} Sales Report.`:'Tidak ada file yang bisa dibaca.';
+  const parts=[];if(a)parts.push(a+' rekening koran');if(b)parts.push(b+' Sales Report');if(nd)parts.push('DRP kemarin'+(nd>1?' (dipakai yang terakhir dari '+nd+' file)':''));
+  $('mixNote').textContent=parts.length?(a+b+nd)+' file dibaca: '+parts.join(', ')+'.':'Tidak ada file yang bisa dibaca.';
   render();
+  if(drpF){await drpPrevLoad(new File([drpF.raw],drpF.name))}
 }
 bindDrop($('drop0'),$('file0'),addMixed);
 $('chips2').addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.chip-x');if(!b)return;e.stopPropagation();const i=+b.dataset.s;if(i>=0&&i<sfiles.length){sfiles.splice(i,1);drpAssign={};render()}});
